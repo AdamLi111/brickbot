@@ -1,0 +1,6 @@
+/**:
+  ros__parameters:
+    platform_height: 2.0
+    platform_length: 1.2
+    wheel_radius: 0.4
+    max_velocity: 5.0
