@@ -1,10 +1,115 @@
 <?xml version="1.0"?>
 <robot name="brickbot" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- Dimensions from robot.yaml (hard-coded for now, will be loaded from the file later) -->
+  <xacro:property name="platform_height" value="1.0"/>
+  <xacro:property name="platform_length" value="0.6"/>
+  <xacro:property name="wheel_radius" value="0.15"/>
+
+  <!-- Constant dimensions -->
+  <xacro:property name="base_size" value="0.3"/>
+  <xacro:property name="hinge_radius" value="0.03"/>
+  <xacro:property name="platform_thickness" value="0.02"/>
+  <xacro:property name="stem_radius" value="0.03"/>
+  <xacro:property name="wheel_width" value="0.05"/>
+  <xacro:property name="clearance" value="0.1"/>
+
+  <!-- Computed dimensions -->
+  <!-- the platform tips about its center, so its edge swings down by half its length -->
+  <xacro:property name="hinge_length" value="${platform_length / 2 + clearance}"/>
+  <!-- height of the bottom of the base above the ground -->
+  <xacro:property name="base_bottom"
+                  value="${platform_height - platform_thickness - hinge_length - base_size}"/>
+  <!-- the stem fills the gap between the wheel's center and the bottom of the base -->
+  <xacro:property name="stem_length" value="${base_bottom - wheel_radius}"/>
+
+  <material name="blue"><color rgba="0 0 0.8 1"/></material>
+  <material name="green"><color rgba="0 0.8 0 1"/></material>
+  <material name="gray"><color rgba="0.5 0.5 0.5 1"/></material>
+  <material name="black"><color rgba="0.1 0.1 0.1 1"/></material>
+  <material name="red"><color rgba="0.8 0 0 1"/></material>
+
+  <!-- base_link's frame is on the ground, directly below the robot's center -->
   <link name="base_link">
     <visual>
-      <geometry>
-        <box size="0.3 0.3 0.3"/>
-      </geometry>
+      <origin xyz="0 0 ${base_bottom + base_size / 2}"/>
+      <geometry><box size="${base_size} ${base_size} ${base_size}"/></geometry>
+      <material name="blue"/>
     </visual>
   </link>
+
+  <!-- base_link <- fixed -> hinge -->
+  <joint name="base_to_hinge" type="fixed">
+    <parent link="base_link"/>
+    <child link="hinge"/>
+    <!-- top face of the base -->
+    <origin xyz="0 0 ${base_bottom + base_size}"/>
+  </joint>
+
+  <link name="hinge">
+    <visual>
+      <!-- extends upward from its frame -->
+      <origin xyz="0 0 ${hinge_length / 2}"/>
+      <geometry><cylinder radius="${hinge_radius}" length="${hinge_length}"/></geometry>
+      <material name="gray"/>
+    </visual>
+  </link>
+
+  <!-- hinge <- alpha -> platform -->
+  <joint name="alpha" type="continuous">
+    <parent link="hinge"/>
+    <child link="platform"/>
+    <!-- platform's frame is at the center of its top surface, platform_height above the ground -->
+    <origin xyz="0 0 ${hinge_length + platform_thickness}"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+
+  <link name="platform">
+    <visual>
+      <!-- hangs below its frame, so the frame is on the top surface -->
+      <origin xyz="0 0 ${-platform_thickness / 2}"/>
+      <geometry>
+        <box size="${platform_length} ${platform_length} ${platform_thickness}"/>
+      </geometry>
+      <material name="green"/>
+    </visual>
+  </link>
+
+  <!-- base_link <- theta -> stem -->
+  <joint name="theta" type="continuous">
+    <parent link="base_link"/>
+    <child link="stem"/>
+    <!-- bottom face of the base -->
+    <origin xyz="0 0 ${base_bottom}"/>
+    <axis xyz="0 0 1"/>
+  </joint>
+
+  <link name="stem">
+    <visual>
+      <!-- hangs below its frame -->
+      <origin xyz="0 0 ${-stem_length / 2}"/>
+      <geometry><cylinder radius="${stem_radius}" length="${stem_length}"/></geometry>
+      <material name="red"/>
+    </visual>
+  </link>
+
+  <!-- stem <- phi -> wheel -->
+  <joint name="phi" type="continuous">
+    <parent link="stem"/>
+    <child link="wheel"/>
+    <!-- wheel's center, at the bottom of the stem (wheel_radius above the ground) -->
+    <origin xyz="0 0 ${-stem_length}"/>
+    <!-- the axle points along y, so the wheel rolls in the stem's x direction -->
+    <axis xyz="0 1 0"/>
+  </joint>
+
+  <link name="wheel">
+    <visual>
+      <!-- lay the cylinder on its side so its length runs along y -->
+      <origin rpy="${pi / 2} 0 0"/>
+      <geometry><cylinder radius="${wheel_radius}" length="${wheel_width}"/></geometry>
+      <material name="black"/>
+    </visual>
+  </link>
+
 </robot>
