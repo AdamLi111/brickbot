@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <robot name="brickbot" xmlns:xacro="http://www.ros.org/wiki/xacro">
-
+<!--begin citation #1-->
   <!-- Dimensions from robot.yaml (hard-coded for now, will be loaded from the file later) -->
   <xacro:property name="platform_height" value="1.0"/>
   <xacro:property name="platform_length" value="0.6"/>
@@ -113,3 +113,4 @@
   </link>
 
 </robot>
+<!-- End citation # 1-->
