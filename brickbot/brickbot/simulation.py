@@ -1,6 +1,7 @@
 """Simulate the robot and the brick: the fake hardware for brickbot."""
 
 from enum import auto, Enum
+import math
 
 from brickbot.physics import Brick, Robot
 from brickbot_interfaces.msg import Tilt
@@ -56,7 +57,7 @@ class Simulation(Node):
         # physics state as in world coordinates
         self.robot = Robot((self.x0, self.y0, 0.0), self.timestep)
         self.brick = Brick(BRICK_START, self.gravity, self.platform_length, self.timestep)
-        self.brick_state = BrickState.IDLE
+        self.brick_state = BrickState.IDLE  # set state to be idle upon init
 
         # latest commands that are applied on the next simulation step
         self.cmd_velocity = (0.0, 0.0)
@@ -70,6 +71,7 @@ class Simulation(Node):
         # whether the timer has run yet
         self.first_tick = True
 
+        # BEGIN CITATION [6]
         # markers are latched so rviz receives them even if it starts later
         marker_qos = QoSProfile(depth=10, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.joint_pub = self.create_publisher(JointState, 'joint_states', 10)
@@ -87,16 +89,42 @@ class Simulation(Node):
         self.create_service(Empty, 'drop', self.drop_callback)
 
         self.create_timer(self.timestep, self.timer_callback)
+        # END CITATION [6]
 
+    # BEGIN CITATION [5]
     def timer_callback(self):
         """Advance the simulation by one timestep and publish the results."""
         if self.first_tick:
             self.broadcast_odom()
             self.first_tick = False
 
-        # TODO: move the robot (part 3)
+        self.update_robot()
         # TODO: update the brick (part 4)
-        # TODO: publish joint states, the brick frame, and markers (parts 3-5)
+        # TODO: publish the brick frame and markers (parts 4-5)
+
+        self.publish_joint_states()
+    # END CITATION [5]
+
+    def update_robot(self):
+        """Drive and tilt the robot for one timestep and update its joint angles."""
+        vx, vy = self.cmd_velocity
+        self.robot.drive((vx, vy))
+        self.robot.tilt(self.cmd_tilt)
+
+        speed = math.hypot(vx, vy)
+        if speed > 0.0:
+            # the stem immediately points in the direction of motion
+            self.theta = math.atan2(vy, vx)
+            # the wheel rolls without slipping: arc length = radius * angle
+            self.phi += speed * self.timestep / self.wheel_radius
+
+    def publish_joint_states(self):
+        """Publish the current angles of the robot's joints."""
+        msg = JointState()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.name = ['theta', 'phi', 'alpha']
+        msg.position = [self.theta, self.phi, self.robot.configuration[2]]
+        self.joint_pub.publish(msg)
 
     def broadcast_odom(self):
         """Broadcast the static world -> odom transform at the robot's start."""
@@ -112,12 +140,20 @@ class Simulation(Node):
         """
         Store the commanded velocity for the next simulation step.
 
+        Commands faster than max_velocity are ignored, and the robot keeps
+        executing the previous command.
+
         Args:
         ----
         msg : geometry_msgs.msg.Twist
             The commanded velocity. Only linear.x and linear.y are used.
 
         """
+        if math.hypot(msg.linear.x, msg.linear.y) > self.max_velocity:
+            self.get_logger().warning(
+                f'Ignoring cmd_vel ({msg.linear.x:.2f}, {msg.linear.y:.2f}): '
+                f'faster than max_velocity {self.max_velocity:.2f}')
+            return
         self.cmd_velocity = (msg.linear.x, msg.linear.y)
 
     def tilt_callback(self, msg):
