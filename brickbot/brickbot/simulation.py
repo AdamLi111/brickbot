@@ -1,9 +1,33 @@
 """Simulate the robot and the brick: the fake hardware for brickbot."""
 
+from enum import auto, Enum
+
+from brickbot.physics import Brick, Robot
+from brickbot_interfaces.msg import Tilt
+from brickbot_interfaces.srv import Place
+from geometry_msgs.msg import TransformStamped, Twist
 from rcl_interfaces.msg import ParameterDescriptor
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile
+from sensor_msgs.msg import JointState
+from std_srvs.srv import Empty
+from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
+from visualization_msgs.msg import Marker, MarkerArray
+
+
+# the brick's default starting position
+BRICK_START = (0.0, 0.0, 3.0)
+
+
+class BrickState(Enum):
+    """What the brick is currently doing."""
+
+    IDLE = auto()         # floating where it was placed
+    FALLING = auto()      # falling in gravity after a drop
+    ON_PLATFORM = auto()  # sliding on the platform
+    STOPPED = auto()      # landed on the ground or slided off the platform
 
 
 class Simulation(Node):
@@ -28,6 +52,127 @@ class Simulation(Node):
         self.wheel_radius = self.declare_float('wheel_radius', 'Radius of the wheel (m)')
         self.max_velocity = self.declare_float(
             'max_velocity', 'Maximum translational velocity of the robot (m/s)')
+
+        # physics state as in world coordinates
+        self.robot = Robot((self.x0, self.y0, 0.0), self.timestep)
+        self.brick = Brick(BRICK_START, self.gravity, self.platform_length, self.timestep)
+        self.brick_state = BrickState.IDLE
+
+        # latest commands that are applied on the next simulation step
+        self.cmd_velocity = (0.0, 0.0)
+        self.cmd_tilt = 0.0
+
+        # BEGIN CITATION [4]
+        self.theta = 0.0
+        self.phi = 0.0
+        # END CITATION [4]
+
+        # whether the timer has run yet
+        self.first_tick = True
+
+        # markers are latched so rviz receives them even if it starts later
+        marker_qos = QoSProfile(depth=10, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.joint_pub = self.create_publisher(JointState, 'joint_states', 10)
+        self.marker_pub = self.create_publisher(Marker, 'visualization_marker', marker_qos)
+        self.wall_pub = self.create_publisher(
+            MarkerArray, 'visualization_marker_array', marker_qos)
+
+        self.broadcaster = TransformBroadcaster(self)
+        self.static_broadcaster = StaticTransformBroadcaster(self)
+
+        self.create_subscription(Twist, 'cmd_vel', self.cmd_vel_callback, 10)
+        self.create_subscription(Tilt, 'tilt', self.tilt_callback, 10)
+
+        self.create_service(Place, 'place', self.place_callback)
+        self.create_service(Empty, 'drop', self.drop_callback)
+
+        self.create_timer(self.timestep, self.timer_callback)
+
+    def timer_callback(self):
+        """Advance the simulation by one timestep and publish the results."""
+        if self.first_tick:
+            self.broadcast_odom()
+            self.first_tick = False
+
+        # TODO: move the robot (part 3)
+        # TODO: update the brick (part 4)
+        # TODO: publish joint states, the brick frame, and markers (parts 3-5)
+
+    def broadcast_odom(self):
+        """Broadcast the static world -> odom transform at the robot's start."""
+        t = TransformStamped()
+        t.header.stamp = self.get_clock().now().to_msg()
+        t.header.frame_id = 'world'
+        t.child_frame_id = 'odom'
+        t.transform.translation.x = self.x0
+        t.transform.translation.y = self.y0
+        self.static_broadcaster.sendTransform(t)
+
+    def cmd_vel_callback(self, msg):
+        """
+        Store the commanded velocity for the next simulation step.
+
+        Args:
+        ----
+        msg : geometry_msgs.msg.Twist
+            The commanded velocity. Only linear.x and linear.y are used.
+
+        """
+        self.cmd_velocity = (msg.linear.x, msg.linear.y)
+
+    def tilt_callback(self, msg):
+        """
+        Store the commanded platform angle for the next simulation step.
+
+        Args:
+        ----
+        msg : brickbot_interfaces.msg.Tilt
+            The commanded platform angle.
+
+        """
+        self.cmd_tilt = msg.angle
+
+    def place_callback(self, request, response):
+        """
+        Move the brick to the requested position, where it floats.
+
+        Args:
+        ----
+        request : brickbot_interfaces.srv.Place.Request
+            The position to move the brick to.
+        response : brickbot_interfaces.srv.Place.Response
+            Empty response.
+
+        Returns
+        -------
+        brickbot_interfaces.srv.Place.Response
+            Empty response.
+
+        """
+        p = request.position
+        self.brick = Brick((p.x, p.y, p.z), self.gravity, self.platform_length, self.timestep)
+        self.brick_state = BrickState.IDLE
+        return response
+
+    def drop_callback(self, request, response):
+        """
+        Start dropping the brick.
+
+        Args:
+        ----
+        request : std_srvs.srv.Empty.Request
+            Empty request.
+        response : std_srvs.srv.Empty.Response
+            Empty response.
+
+        Returns
+        -------
+        std_srvs.srv.Empty.Response
+            Empty response.
+
+        """
+        self.brick_state = BrickState.FALLING
+        return response
 
     def declare_float(self, name, description):
         """
@@ -54,10 +199,8 @@ class Simulation(Node):
 def main(args=None):
     """Run the simulation node."""
     try:
-        with rclpy.init(args=args):  # Spin in with block
+        with rclpy.init(args=args):  # Spin in the with block
             node = Simulation()
             rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
-    finally:
-        rclpy.shutdown()
