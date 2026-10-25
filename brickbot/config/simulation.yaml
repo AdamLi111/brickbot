@@ -1,0 +1,8 @@
+/**:
+  ros__parameters:
+    width: 10.0
+    length: 10.0
+    x0: 0.0
+    y0: 9.9
+    gravity: 9.8
+    timestep: 0.01
