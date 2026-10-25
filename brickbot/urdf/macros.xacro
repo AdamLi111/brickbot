@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <!-- A link whose visual and collision share the same origin and geometry.
+       Usage:
+         <xacro:shape_link name="..." material="...">
+           <origin .../>
+           <geometry>...</geometry>
+         </xacro:shape_link>
+  -->
+  <xacro:macro name="shape_link" params="name material *origin *geometry">
+    <link name="${name}">
+      <visual>
+        <xacro:insert_block name="origin"/>
+        <xacro:insert_block name="geometry"/>
+        <material name="${material}"/>
+      </visual>
+      <collision>
+        <xacro:insert_block name="origin"/>
+        <xacro:insert_block name="geometry"/>
+      </collision>
+    </link>
+  </xacro:macro>
+</robot>

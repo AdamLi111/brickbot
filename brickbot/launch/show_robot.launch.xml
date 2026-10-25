@@ -1,9 +1,32 @@
 <launch>
+  <arg name="use_jsp" default="gui"
+       description="Joint state publisher to use: gui (joint_state_publisher_gui), jsp (joint_state_publisher), or none (no joint states are published)">
+    <choice value="gui"/>
+    <choice value="jsp"/>
+    <choice value="none"/>
+  </arg>
+  <arg name="rviz_config" default="config/show_robot.rviz"
+       description="rviz configuration file, relative to the brickbot share directory"/>
+  <arg name="robot_config" default="robot.yaml"
+       description="robot configuration file, relative to the brickbot config directory"/>
+  <arg name="use_rviz" default="true"
+       description="Whether to start rviz">
+    <choice value="true"/>
+    <choice value="false"/>
+  </arg>
+
   <node pkg="robot_state_publisher" exec="robot_state_publisher">
     <param name="robot_description"
-           value="$(command 'xacro $(find-pkg-share brickbot)/urdf/robot.urdf.xacro')" />
+           type="str"
+           value="$(command 'xacro $(find-pkg-share brickbot)/urdf/robot.urdf.xacro config_file:=$(var robot_config)')"/>
   </node>
-  <node pkg="joint_state_publisher_gui" exec="joint_state_publisher_gui" />
 
-  <node pkg="rviz2" exec="rviz2" />
+  <node pkg="joint_state_publisher_gui" exec="joint_state_publisher_gui"
+        if="$(equals $(var use_jsp) gui)"/>
+  <node pkg="joint_state_publisher" exec="joint_state_publisher"
+        if="$(equals $(var use_jsp) jsp)"/>
+
+  <node pkg="rviz2" exec="rviz2"
+        args="-d $(find-pkg-share brickbot)/$(var rviz_config)"
+        if="$(var use_rviz)"/>
 </launch>
