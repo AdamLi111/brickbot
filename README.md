@@ -26,8 +26,8 @@ The repository contains two packages:
 
 5. Here is a screenshot of the robot when the brick cannot be caught
 
-   https://github.com/user-attachments/assets/3843139a-381b-4b2a-b8f5-05dd5e71aa2c
+   <img width="441" height="478" alt="Image" src="https://github.com/user-attachments/assets/3843139a-381b-4b2a-b8f5-05dd5e71aa2c" />
 
 6. Here is a screenshot when `big_robot.yaml` is loaded by the show_robot.launch.xml launchfile
 
-   https://github.com/user-attachments/assets/046e0191-27da-40ca-bee9-ebd678be48b2
+   <img width="518" height="588" alt="Image" src="https://github.com/user-attachments/assets/046e0191-27da-40ca-bee9-ebd678be48b2" />
