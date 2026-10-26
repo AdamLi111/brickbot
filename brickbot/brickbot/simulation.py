@@ -20,6 +20,9 @@ from visualization_msgs.msg import Marker, MarkerArray
 
 # the brick's default starting position
 BRICK_START = (0.0, 0.0, 3.0)
+# dimensions of the brick (m): square footprint, axis aligned with the platform
+BRICK_SIDE = 0.3
+BRICK_HEIGHT = 0.15
 
 
 class BrickState(Enum):
@@ -58,6 +61,11 @@ class Simulation(Node):
         self.robot = Robot((self.x0, self.y0, 0.0), self.timestep)
         self.brick = Brick(BRICK_START, self.gravity, self.platform_length, self.timestep)
         self.brick_state = BrickState.IDLE  # set state to be idle upon init
+        # while on the platform: the brick's (u, v) offset along the platform's surface,
+        # measured from the platform's center in the platform's x and y directions
+        self.brick_offset = (0.0, 0.0)
+        # angle of the brick's bottom about y, matching the platform while it rides on it
+        self.brick_angle = 0.0
 
         # latest commands that are applied on the next simulation step
         self.cmd_velocity = (0.0, 0.0)
@@ -99,11 +107,74 @@ class Simulation(Node):
             self.first_tick = False
 
         self.update_robot()
-        # TODO: update the brick (part 4)
-        # TODO: publish the brick frame and markers (parts 4-5)
+        self.update_brick()
+        # TODO: publish markers (part 5)
 
         self.publish_joint_states()
+        self.broadcast_brick()
     # END CITATION [5]
+
+    def update_brick(self):
+        """Move the brick for one timestep according to its state."""
+        if self.brick_state == BrickState.FALLING:
+            self.fall_brick()
+        elif self.brick_state == BrickState.ON_PLATFORM:
+            self.slide_brick()
+        # IDLE and STOPPED bricks stay where they are so no action
+
+    def fall_brick(self):
+        """Drop the brick for one timestep and stop it on the platform or the ground."""
+        z_before = self.brick.position[2]
+        self.brick.drop_gravity()
+        x, y, z = self.brick.position
+        rx, ry, _ = self.robot.configuration
+
+        reach = (self.platform_length + BRICK_SIDE) / 2  # edge of the platform
+        over_platform = abs(x - rx) < reach and abs(y - ry) < reach  # if it's over the platform
+        if over_platform and z_before >= self.platform_height >= z:  # over platform and fell at the platform height
+            self.brick_offset = (x - rx, y - ry)
+            self.brick.position = (x, y, self.platform_height)
+            self.brick_state = BrickState.ON_PLATFORM  # get things set
+        elif z <= 0.0:
+            self.brick.position = (x, y, 0.0)
+            self.brick_state = BrickState.STOPPED  # fell out of platform
+
+    def slide_brick(self):
+        """Slide the brick along the tilted platform and carry it with the robot."""
+        rx, ry, alpha = self.robot.configuration
+
+        # let the physics module slide the brick, and measure how far it went along the ramp
+        before = self.brick.position
+        self.brick.slide_ramp(alpha)
+        after = self.brick.position
+        ds = math.copysign(math.dist(before, after), after[0] - before[0])
+        u, v = self.brick_offset
+        u += ds
+        self.brick_offset = (u, v)
+
+        # the platform rotates about its center, which is platform_height above base_link
+        self.brick.position = (
+            rx + u * math.cos(alpha), ry + v, self.platform_height - u * math.sin(alpha))
+        self.brick_angle = alpha
+
+        # completely off the platform: freeze in space, keeping the last angle
+        if abs(u) >= (self.platform_length + BRICK_SIDE) / 2:
+            self.brick_state = BrickState.STOPPED
+
+    def broadcast_brick(self):
+        """Broadcast the world -> brick transform at the center of the brick's bottom."""
+        t = TransformStamped()
+        t.header.stamp = self.get_clock().now().to_msg()
+        t.header.frame_id = 'world'
+        t.child_frame_id = 'brick'
+        x, y, z = self.brick.position
+        t.transform.translation.x = x
+        t.transform.translation.y = y
+        t.transform.translation.z = z
+        # rotation of brick_angle about the y axis
+        t.transform.rotation.y = math.sin(self.brick_angle / 2)
+        t.transform.rotation.w = math.cos(self.brick_angle / 2)
+        self.broadcaster.sendTransform(t)
 
     def update_robot(self):
         """Drive and tilt the robot for one timestep and update its joint angles."""
@@ -188,6 +259,7 @@ class Simulation(Node):
         p = request.position
         self.brick = Brick((p.x, p.y, p.z), self.gravity, self.platform_length, self.timestep)
         self.brick_state = BrickState.IDLE
+        self.brick_angle = 0.0
         return response
 
     def drop_callback(self, request, response):
