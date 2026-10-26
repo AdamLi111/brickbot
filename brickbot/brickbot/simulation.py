@@ -376,7 +376,8 @@ class Simulation(Node):
 def main(args=None):
     """Run the simulation node."""
     try:
-        with rclpy.init(args=args):  # Spin in the with block
+        # Spin in the with block
+        with rclpy.init(args=args):
             node = Simulation()
             rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):

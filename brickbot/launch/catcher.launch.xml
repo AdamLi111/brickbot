@@ -1,0 +1,21 @@
+<launch>
+  <arg name="use_rviz" default="true"
+       description="Whether to start rviz">
+    <choice value="true"/>
+    <choice value="false"/>
+  </arg>
+  <arg name="robot_config" default="robot.yaml"
+       description="robot configuration file, relative to the brickbot config directory"/>
+
+  <!-- the simulation, the control node, the robot model, and rviz -->
+  <include file="$(find-pkg-share brickbot)/launch/control.launch.xml">
+    <arg name="use_rviz" value="$(var use_rviz)"/>
+    <arg name="robot_config" value="$(var robot_config)"/>
+  </include>
+
+  <node pkg="brickbot" exec="catcher">
+    <param from="$(find-pkg-share brickbot)/config/$(var robot_config)"/>
+    <!-- only gravity is used from the simulation's configuration -->
+    <param from="$(find-pkg-share brickbot)/config/simulation.yaml"/>
+  </node>
+</launch>

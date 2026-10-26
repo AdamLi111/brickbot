@@ -17,7 +17,7 @@ from tf2_ros import Buffer, TransformBroadcaster, TransformException, TransformL
 CONTROL_RATE = 100.0
 # proportional gain: commanded speed (m/s) per meter of distance to the goal
 # BEGIN CITATION [9]
-GAIN = 2.0
+GAIN = 20.0
 # END CITATION [9]
 # distance (m) at which the robot counts as having reached the goal
 GOAL_TOLERANCE = 0.01

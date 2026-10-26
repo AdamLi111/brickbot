@@ -32,6 +32,7 @@ setup(
         'console_scripts': [
             'simulation = brickbot.simulation:main',
             'control = brickbot.control:main',
+            'catcher = brickbot.catcher:main',
         ],
     },
 )
