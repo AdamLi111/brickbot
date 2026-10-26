@@ -2,7 +2,7 @@
 
 import math
 
-from geometry_msgs.msg import TransformStamped
+from geometry_msgs.msg import PoseStamped, TransformStamped, Twist
 from nav_msgs.msg import Odometry
 from rcl_interfaces.msg import ParameterDescriptor
 import rclpy
@@ -10,11 +10,19 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.time import Time
 from sensor_msgs.msg import JointState
-from tf2_ros import TransformBroadcaster
+from tf2_ros import Buffer, TransformBroadcaster, TransformException, TransformListener
 
 
 # frequency of the control loop (Hz)
 CONTROL_RATE = 100.0
+# proportional gain: commanded speed (m/s) per meter of distance to the goal
+# BEGIN CITATION [9]
+GAIN = 2.0
+# END CITATION [9]
+# distance (m) at which the robot counts as having reached the goal
+GOAL_TOLERANCE = 0.01
+# stay under max_velocity
+SPEED_MARGIN = 0.99
 
 
 class Control(Node):
@@ -37,17 +45,92 @@ class Control(Node):
         self.last_phi = None
         self.last_stamp = None
 
+        # (x, y) of the goal in the world frame, or None when the robot should stay still
+        self.goal = None
+
         self.odom_pub = self.create_publisher(Odometry, 'odom', 10)
+        self.cmd_vel_pub = self.create_publisher(Twist, 'cmd_vel', 10)
         self.broadcaster = TransformBroadcaster(self)
 
+        # used to look up world -> odom, which the simulation broadcasts
+        self.tf_buffer = Buffer()
+        self.tf_listener = TransformListener(self.tf_buffer, self)
+
         self.create_subscription(JointState, 'joint_states', self.joint_states_callback, 10)
+        self.create_subscription(PoseStamped, 'goal_pose', self.goal_pose_callback, 10)
 
         self.create_timer(1.0 / CONTROL_RATE, self.timer_callback)
 
     def timer_callback(self):
         """Publish odometry and the velocity command for this control step."""
         self.publish_odometry()
-        # TODO: publish cmd_vel toward the goal, or zero when not moving
+        self.publish_cmd_vel()
+
+    # BEGIN CITATION [10]
+    def goal_pose_callback(self, msg):
+        """
+        Start driving toward a new goal, if it is in the world frame.
+
+        Args:
+        ----
+        msg : geometry_msgs.msg.PoseStamped
+            The goal. Only its x and y position are used.
+
+        """
+        if msg.header.frame_id != 'world':
+            self.get_logger().warning(
+                f'Ignoring goal_pose in frame "{msg.header.frame_id}": '
+                'only goals in the world frame are accepted')
+            return
+        self.goal = (msg.pose.position.x, msg.pose.position.y)
+    # END CITATION [10]
+
+    def publish_cmd_vel(self):
+        """Publish a velocity toward the goal, or zero when there is no goal."""
+        cmd = Twist()
+        velocity = self.velocity_toward_goal()
+        if velocity is not None:
+            cmd.linear.x, cmd.linear.y = velocity
+        self.cmd_vel_pub.publish(cmd)
+
+    def velocity_toward_goal(self):
+        """
+        Compute the velocity that drives the robot toward the goal.
+
+        Returns
+        -------
+        tuple or None
+            (vx, vy) in m/s, or None if the robot should not move.
+
+        """
+        if self.goal is None:
+            return None
+
+        # BEGIN CITATION [11]
+        # the robot's position in world = odom's position in world + odometry.
+        # world -> odom is a pure translation (the robot's starting point)
+        try:
+            world_odom = self.tf_buffer.lookup_transform('world', 'odom', Time())
+        except TransformException:
+            # the simulation has not broadcast world -> odom yet: wait
+            return None
+        x, y = self.odom_position
+        x += world_odom.transform.translation.x
+        y += world_odom.transform.translation.y
+
+        ex = self.goal[0] - x
+        ey = self.goal[1] - y
+        distance = math.hypot(ex, ey)
+        if distance < GOAL_TOLERANCE:
+            self.goal = None
+            return None
+        # END CITATION [11]
+
+        # proportional control, capped below the maximum speed
+        # BEGIN CITATION [9]
+        speed = min(GAIN * distance, SPEED_MARGIN * self.max_velocity)
+        # END CITATION [9]
+        return (speed * ex / distance, speed * ey / distance)
 
     def joint_states_callback(self, msg):
         """
