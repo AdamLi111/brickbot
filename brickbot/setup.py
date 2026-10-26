@@ -30,7 +30,8 @@ setup(
     },
     entry_points={
         'console_scripts': [
-            'simulation = brickbot.simulation:main'
+            'simulation = brickbot.simulation:main',
+            'control = brickbot.control:main',
         ],
     },
 )
