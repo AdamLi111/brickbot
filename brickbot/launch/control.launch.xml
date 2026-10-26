@@ -1,0 +1,26 @@
+<launch>
+  <arg name="use_rviz" default="true"
+       description="Whether to start rviz">
+    <choice value="true"/>
+    <choice value="false"/>
+  </arg>
+  <arg name="robot_config" default="robot.yaml"
+       description="robot configuration file, relative to the brickbot config directory"/>
+
+  <!-- the robot model and rviz. The simulation publishes the joint states -->
+  <include file="$(find-pkg-share brickbot)/launch/show_robot.launch.xml">
+    <arg name="use_jsp" value="none"/>
+    <arg name="rviz_config" value="config/brickbot.rviz"/>
+    <arg name="robot_config" value="$(var robot_config)"/>
+    <arg name="use_rviz" value="$(var use_rviz)"/>
+  </include>
+
+  <node pkg="brickbot" exec="simulation">
+    <param from="$(find-pkg-share brickbot)/config/simulation.yaml"/>
+    <param from="$(find-pkg-share brickbot)/config/$(var robot_config)"/>
+  </node>
+
+  <node pkg="brickbot" exec="control">
+    <param from="$(find-pkg-share brickbot)/config/$(var robot_config)"/>
+  </node>
+</launch>
