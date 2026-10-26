@@ -1,8 +1,9 @@
 /**:
   ros__parameters:
+    # the arena is centered on the world origin
     width: 10.0
     length: 10.0
     x0: 0.0
-    y0: 9.9
+    y0: 0.0
     gravity: 9.8
     timestep: 0.01

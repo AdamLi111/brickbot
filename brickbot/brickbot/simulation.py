@@ -23,6 +23,9 @@ BRICK_START = (0.0, 0.0, 3.0)
 # dimensions of the brick (m): square footprint, axis aligned with the platform
 BRICK_SIDE = 0.3
 BRICK_HEIGHT = 0.15
+# dimensions of the arena's walls (m)
+WALL_THICKNESS = 0.1
+WALL_HEIGHT = 0.5
 
 
 class BrickState(Enum):
@@ -103,16 +106,81 @@ class Simulation(Node):
     def timer_callback(self):
         """Advance the simulation by one timestep and publish the results."""
         if self.first_tick:
+            # these never change, and their publishers are latched
             self.broadcast_odom()
+            self.publish_walls()
             self.first_tick = False
 
         self.update_robot()
         self.update_brick()
-        # TODO: publish markers (part 5)
 
         self.publish_joint_states()
         self.broadcast_brick()
+        self.publish_brick_marker()
     # END CITATION [5]
+
+    # BEGIN CITATION [7]
+    def publish_brick_marker(self):
+        """Publish a cube marker that follows the brick frame."""
+        marker = Marker()
+        # a zero stamp and frame_locked make rviz draw it at the latest brick transform
+        marker.header.frame_id = 'brick'
+        marker.frame_locked = True
+        marker.ns = 'arena'
+        marker.id = 0
+        marker.type = Marker.CUBE
+        marker.action = Marker.ADD
+        # the brick frame is at the center of the bottom face
+        marker.pose.position.z = BRICK_HEIGHT / 2
+        marker.pose.orientation.w = 1.0
+        marker.scale.x = BRICK_SIDE
+        marker.scale.y = BRICK_SIDE
+        marker.scale.z = BRICK_HEIGHT
+        marker.color.r = 0.8
+        marker.color.g = 0.4
+        marker.color.b = 0.1
+        marker.color.a = 1.0
+        self.marker_pub.publish(marker)
+
+    def publish_walls(self):
+        """Publish the four walls around the arena, which is centered on the world origin."""
+        # the walls sit just outside the width x length area and overlap at the corners
+        half_x = (self.width + WALL_THICKNESS) / 2
+        half_y = (self.length + WALL_THICKNESS) / 2
+        outer_x = self.width + 2 * WALL_THICKNESS
+        outer_y = self.length + 2 * WALL_THICKNESS
+        # (x, y, size along x, size along y) of each wall
+        walls = [
+            (half_x, 0.0, WALL_THICKNESS, outer_y),
+            (-half_x, 0.0, WALL_THICKNESS, outer_y),
+            (0.0, half_y, outer_x, WALL_THICKNESS),
+            (0.0, -half_y, outer_x, WALL_THICKNESS),
+        ]
+
+        markers = MarkerArray()
+        for i, (x, y, size_x, size_y) in enumerate(walls):
+            marker = Marker()
+            marker.header.frame_id = 'world'
+            marker.header.stamp = self.get_clock().now().to_msg()
+            marker.ns = 'arena'
+            # id 0 in this namespace is the brick
+            marker.id = i + 1
+            marker.type = Marker.CUBE
+            marker.action = Marker.ADD
+            marker.pose.position.x = x
+            marker.pose.position.y = y
+            marker.pose.position.z = WALL_HEIGHT / 2
+            marker.pose.orientation.w = 1.0
+            marker.scale.x = size_x
+            marker.scale.y = size_y
+            marker.scale.z = WALL_HEIGHT
+            marker.color.r = 0.9
+            marker.color.g = 0.8
+            marker.color.b = 0.6
+            marker.color.a = 1.0
+            markers.markers.append(marker)
+        self.wall_pub.publish(markers)
+    # END CITATION [7]
 
     def update_brick(self):
         """Move the brick for one timestep according to its state."""
@@ -131,7 +199,8 @@ class Simulation(Node):
 
         reach = (self.platform_length + BRICK_SIDE) / 2  # edge of the platform
         over_platform = abs(x - rx) < reach and abs(y - ry) < reach  # if it's over the platform
-        if over_platform and z_before >= self.platform_height >= z:  # over platform and fell at the platform height
+        # over platform and fell at the platform height
+        if over_platform and z_before >= self.platform_height >= z:
             self.brick_offset = (x - rx, y - ry)
             self.brick.position = (x, y, self.platform_height)
             self.brick_state = BrickState.ON_PLATFORM  # get things set
